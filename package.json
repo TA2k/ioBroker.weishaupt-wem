@@ -1,52 +1,52 @@
 {
-    "author": {
-        "name": "ta2k",
-        "email": "tombox2020@gmail.com"
-    },
-    "bugs": {
-        "url": "https://github.com/ta2k/ioBroker.weishaupt-wem/issues"
-    },
-    "dependencies": {
-        "@iobroker/adapter-core": "^3.4.3",
-        "axios": "^1.19.0",
-        "http-cookie-agent": "^8.0.0",
-        "jsdom": "^30.0.1",
-        "json2iob": "^2.6.25",
-        "tough-cookie": "^6.0.2"
-    },
-    "deprecated": false,
-    "description": "Adapter for weishaupt WEM Portal",
-    "devDependencies": {
-        "@eslint/js": "^10.0.1",
-        "@iobroker/testing": "^5.3.0",
-        "@types/node": "^22.20.1",
-        "eslint": "^10.9.0",
-        "globals": "^17.11.0",
-        "typescript": "~7.0.2"
-      },
-    "homepage": "https://github.com/ta2k/ioBroker.weishaupt-wem",
-    "keywords": [
-        "weishaupt",
-        "WEM",
-        "WEM Portal"
-    ],
-    "license": "MIT",
-    "main": "main.js",
-    "name": "iobroker.weishaupt-wem",
-    "repository": {
-        "type": "git",
-        "url": "git+https://github.com/TA2k/ioBroker.weishaupt-wem.git"
-    },
-    "scripts": {
-        "lint": "eslint",
-        "test": "npm run test:js && npm run test:package",
-        "test:integration": "mocha test/integration --exit",
-        "test:js": "mocha --opts test/mocha.custom.opts",
-        "test:package": "mocha test/package --exit",
-        "test:unit": "mocha test/unit --exit"
-    },
-    "version": "0.0.22",
-     "files": [
+  "author": {
+    "name": "ta2k",
+    "email": "tombox2020@gmail.com"
+  },
+  "bugs": {
+    "url": "https://github.com/ta2k/ioBroker.weishaupt-wem/issues"
+  },
+  "dependencies": {
+    "@iobroker/adapter-core": "^3.4.3",
+    "axios": "^1.19.0",
+    "http-cookie-agent": "^8.0.0",
+    "jsdom": "^30.0.1",
+    "json2iob": "^2.6.25",
+    "tough-cookie": "^6.0.2"
+  },
+  "deprecated": false,
+  "description": "Adapter for weishaupt WEM Portal",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@iobroker/testing": "^6.3.4",
+    "@types/node": "^22.20.1",
+    "eslint": "^10.9.0",
+    "globals": "^17.11.0",
+    "typescript": "~7.0.2"
+  },
+  "homepage": "https://github.com/ta2k/ioBroker.weishaupt-wem",
+  "keywords": [
+    "weishaupt",
+    "WEM",
+    "WEM Portal"
+  ],
+  "license": "MIT",
+  "main": "main.js",
+  "name": "iobroker.weishaupt-wem",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TA2k/ioBroker.weishaupt-wem.git"
+  },
+  "scripts": {
+    "lint": "eslint",
+    "test": "npm run test:js && npm run test:package",
+    "test:integration": "mocha test/integration --exit",
+    "test:js": "mocha --opts test/mocha.custom.opts",
+    "test:package": "mocha test/package --exit",
+    "test:unit": "mocha test/unit --exit"
+  },
+  "version": "0.0.22",
+  "files": [
     "admin{,/!(src)/**}/!(tsconfig|tsconfig.*|.eslintrc).{json,json5}",
     "admin{,/!(src)/**}/*.{html,css,png,svg,jpg,js}",
     "lib/",
