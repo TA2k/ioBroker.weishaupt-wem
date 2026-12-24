@@ -38,6 +38,7 @@
         "url": "git+https://github.com/TA2k/ioBroker.weishaupt-wem.git"
     },
     "scripts": {
+        "test:local": "node --test test/reliability.test.js",
         "lint": "eslint",
         "test": "npm run test:js && npm run test:package",
         "test:integration": "mocha test/integration --exit",
@@ -45,7 +46,7 @@
         "test:package": "mocha test/package --exit",
         "test:unit": "mocha test/unit --exit"
     },
-    "version": "0.0.22",
+    "version": "0.0.23-local.2",
      "files": [
     "admin{,/!(src)/**}/!(tsconfig|tsconfig.*|.eslintrc).{json,json5}",
     "admin{,/!(src)/**}/*.{html,css,png,svg,jpg,js}",
