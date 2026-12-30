@@ -1,26 +1,3 @@
-# Lokale Testversion 0.0.23-local.2
-
-Basis ist TA2k/ioBroker.weishaupt-wem 0.0.22, Commit 6d3ec79b17f8f77d499373629aecc9521792da88. Diese Fassung ist lokal getestet. Sie ist keine offizielle Veröffentlichung. An einer realen Anlage wurden erfolgreiche Abrufe beider Quellen und eine automatische Wiederverbindung nach Zeitüberschreitungen beobachtet.
-
-## Änderungen
-
-- Ein gemeinsamer Timer liest zuerst das Portal und anschließend mit zwei Sekunden Abstand die App. Nach einem HTTP 403 gilt für beide mindestens fünf Minuten Pause, längere Retry-After-Vorgaben werden eingehalten. Der nächste Abruf berücksichtigt sowohl das eingestellte Intervall als auch das Ende der Pause.
-- Nach einer abgelaufenen App-Sitzung wird pro Abfragerunde höchstens eine erneute Anmeldung versucht. Die regelmäßige Zwangsanmeldung alle drei Stunden entfällt. Bei einer erneuten Ablehnung wartet der Adapter auf die nächste Runde. Ein abgelehnter Heizzeit-Schreibauftrag wird nicht automatisch wiederholt.
-- Die neue Option »Heizzeiten lesen« (scheduleMinutes) ist standardmäßig 0. Damit werden Heizzeitprogramme nicht abgerufen. Bereits vorhandene Werte können veraltet sein. Das ändert keine Programme am Heizgerät. Für einen Test mit Heizzeiten beispielsweise 60 Minuten wählen, das Minimum bei aktiviertem Abruf beträgt 15 Minuten.
-- Portal- und App-Messwerte behalten die bisherigen Objektpfade. Die allgemeine Anzeige info.connection ist wahr, wenn mindestens eine Quelle erfolgreich Daten geliefert hat. HTTP 403 setzt beide Statusanzeigen zurück. Ein Login allein genügt nicht.
-- info.webConnected und info.appConnected zeigen den Erfolg der letzten Messwertabfrage je Quelle. info.webLastSuccess und info.appLastSuccess enthalten den letzten erfolgreichen Empfang als Unix-Zeit in Millisekunden. Das ist keine Garantie für die Aktualität jedes einzelnen Sensors. Für die Anzeige einzelner Werte weiter deren ts verwenden.
-- Anfragen während der Schutzpause werden nicht zum Portal geschickt. Auch manuelle Steuerbefehle werden währenddessen nicht gepuffert. Nach einer Störung den tatsächlichen Sollwert am Gerät prüfen.
-
-## Lokaler Test und Rückkehr
-
-1. Im Quellordner unter Node.js 24 mit npm ci --omit=dev --ignore-scripts und npm run test:local die simulierten Prüfungen ausführen. npm pack --ignore-scripts erstellt das Archiv.
-2. Vor einem Live-Test ein aktuelles Backup, die Instanzeinstellungen und die bisher verwendete Adapterversion sichern. Zuerst in einer isolierten ioBroker-Testinstallation prüfen. Für einen echten Portaltest nicht gleichzeitig mit einer zweiten Instanz auf dasselbe Konto zugreifen. Keine automatischen Schreibbefehle aus der Testumgebung senden.
-3. Das Archiv mit dem Namen iobroker.weishaupt-wem-0.0.23-local.2.tgz enthält Adapter und Admin-Oberfläche. Die Laufzeitabhängigkeiten werden bei der Installation separat benötigt. Die Versionsnummer kennzeichnet eine Vorabversion.
-4. Über mehrere Intervalle Web- und App-Zeitstempel sowie die einzelnen Werte mit dem offiziellen Portal vergleichen. Insbesondere HTTP 401, HTTP 403 und die Dauer der Pausen prüfen. Ein Portalfehler kann weiterhin zu fehlenden Werten führen.
-5. Zum Rückwechsel die Testinstanz stoppen und die bisherige Installation wieder verwenden. Bei einem Austausch der Produktivversion den gesicherten Stand 0.0.22 mit der zuvor gesicherten Konfiguration wiederherstellen und die Datenpunkte prüfen.
-
----
-
 ![Logo](admin/weishaupt-wem.png)
 
 # ioBroker.weishaupt-wem
@@ -40,24 +17,39 @@ Adapter for weishaupt WEM Portal
 
 ## WEM Portal Domain
 
-Das WEM Portal wird je nach Region unter unterschiedlichen Domains ausgeliefert (`www.wemportal.com` oder `www.wemportal.de`). Wenn der manuelle Login im Browser auf `www.wemportal.de` landet oder der Adapter beim ersten Login-Schritt ein `403 Forbidden` (Azure Application Gateway) bekommt, in den Adapter-Einstellungen die passende Domain unter "WEM Portal Domain" auswählen. Standard ist `www.wemportal.com`.
+The WEM Portal uses different domains by region (`www.wemportal.com` or `www.wemportal.de`). If signing in through a browser takes you to `www.wemportal.de`, or if the first adapter login step returns `403 Forbidden` from Azure Application Gateway, select the matching domain in the adapter settings. The default is `www.wemportal.com`.
 
-## Custom Befehl
+## Custom Commands
 
-Für ein Custom Befehl benötigst du die URL und den gewünschten Wert.
-Für die URL einfach die Option im WEM Portal mit Chrome aufrufen und dann rechte Maustate Untersuchen dann unter Elements/Elemente mit STRG+F nach iframe suchen mit dem name="RDWWriteParameter" die URL nach src mit rechts Klick Link kopieren raus kopieren.
-Für den Werte nach <option suchen und den gewünschten Wert unter value kopieren und als state Wert eintragen.
-z.B.: <https://www.wemportal.com/Web/UControls...,> 208557
+A custom command needs the parameter URL and the desired value. Open the setting in the WEM Portal and inspect the page in your browser. Find the iframe named `RDWWriteParameter` and copy its `src` URL. Find the desired option and use its `value` attribute as the state value.
 
 ## App Support
-Der Adapter liest auch die Daten aus der App aus.
 
-**weishaupt-wem.0.20999** "Name via App"
+The adapter can also read data from the app API. App devices appear under paths such as `weishaupt-wem.0.20999`. Under `weishaupt-wem.0.20999.1-3.parameters` you can read the current values and update writable parameters through `NumericValue` or `StringValue`. The parameter states also show the allowed range and descriptions for enumerated values under `EnumValues`.
 
-**weishaupt-wem.0.20999.1-3.parameters** Hier findest du den aktuellen Status und kann via **NumericValue** oder **StringValue** geändert werden. Du findest dort auch die Min Max Werte und unter **EnumValues** findet man die Beschreibung für NumericValue
+## Polling and Connection Status
 
+Independent web and app polling could overlap and send more requests after one source encountered a portal block. The adapter now reads the web portal first, waits two seconds, then reads the app API when enabled. An HTTP 403 pauses both sources for at least five minutes. A longer `Retry-After` takes precedence. Manual commands during this pause are rejected. Check the actual setting on the device before retrying.
+
+If the app session expires, the adapter tries to sign in again once per polling cycle. If that attempt fails, polling resumes on the next cycle. Rejected heating schedule writes are never replayed automatically.
+
+- `info.connection` indicates that at least one source successfully delivered data. HTTP 403 clears both source connection flags.
+- `info.webConnected` and `info.appConnected` show whether the latest data read for each source succeeded.
+- `info.webLastSuccess` and `info.appLastSuccess` store the last successful read as Unix timestamps in milliseconds. Use each state's `ts` to check the freshness of an individual value.
+
+## Heating Schedule Reads
+
+The **Read heating schedules** setting (`scheduleMinutes`) defaults to `0`, which disables schedule reads. Set it to at least 15 minutes to enable polling. Existing schedule states may contain old values while polling is disabled. Changing this setting leaves the schedules on the heating controller intact.
+
+## Testing the Prerelease
+
+Use Node.js 24 and run `npm ci --omit=dev --ignore-scripts` followed by `npm run test:local`. To test the packaged adapter, run `npm pack --ignore-scripts` and install the archive in an isolated ioBroker instance. Back up the current adapter version and instance settings before a live test. Use one instance per portal account during testing, and compare the reported values and timestamps with the portal over several polling intervals.
 
 ## Changelog
+
+### **WORK IN PROGRESS**
+
+* (volkerpc) Serialize portal polling, share cooldowns, report source health, and make heating schedule reads optional.
 
 ### 0.0.22
 
