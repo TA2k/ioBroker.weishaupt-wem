@@ -39,7 +39,7 @@ If the app session expires, the adapter tries to sign in again once per polling 
 
 ## Heating Schedule Reads
 
-The **Read heating schedules** setting (`scheduleMinutes`) defaults to `0`, which disables schedule reads. Set it to at least 15 minutes to enable polling. Existing schedule states may contain old values while polling is disabled. Changing this setting leaves the schedules on the heating controller intact.
+The **Schedule polling** setting (`scheduleMinutes`) defaults to `0`, which disables schedule reads. Set it to at least 15 minutes to enable polling. Existing schedule states may contain old values while polling is disabled. Changing this setting leaves the schedules on the heating controller intact.
 
 ## Testing the Prerelease
 
