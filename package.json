@@ -40,13 +40,13 @@
     "scripts": {
         "test:local": "node --test test/reliability.test.js",
         "lint": "eslint",
-        "test": "npm run test:js && npm run test:package",
+        "test": "npm run test:js && npm run test:package && npm run test:unit",
         "test:integration": "mocha test/integration --exit",
-        "test:js": "mocha --opts test/mocha.custom.opts",
+        "test:js": "mocha --config test/mocha.config.json",
         "test:package": "mocha test/package --exit",
-        "test:unit": "mocha test/unit --exit"
+        "test:unit": "npm run test:local"
     },
-    "version": "0.0.23-local.2",
+    "version": "0.0.23",
      "files": [
     "admin{,/!(src)/**}/!(tsconfig|tsconfig.*|.eslintrc).{json,json5}",
     "admin{,/!(src)/**}/*.{html,css,png,svg,jpg,js}",
