@@ -50,6 +50,7 @@ Use Node.js 24 and run `npm ci --omit=dev --ignore-scripts` followed by `npm run
 ### **WORK IN PROGRESS**
 
 * (volkerpc) Serialize portal polling, share cooldowns, report source health, and make heating schedule reads optional.
+* (jhoos70) Die abgeschaltete Leistungsanforderung (Aus/off/--, ohne Einheit) wird ebenfalls als numerische 0 gespeichert
 
 ### 0.0.22
 
