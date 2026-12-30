@@ -2,6 +2,7 @@
 "use strict";
 
 systemDictionary = {
+    "Schedule polling": {"de":"Heizzeiten lesen (Minuten, 0 = aus, mindestens 15)", "en":"Schedule reads (minutes, 0 = off, minimum 15)"},
 	"weishaupt-wem adapter settings": {
 		"en": "Adapter settings for weishaupt-wem",
 		"de": "Adaptereinstellungen für weishaupt-wem",

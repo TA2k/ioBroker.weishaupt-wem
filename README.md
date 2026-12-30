@@ -17,27 +17,39 @@ Adapter for weishaupt WEM Portal
 
 ## WEM Portal Domain
 
-Das WEM Portal wird je nach Region unter unterschiedlichen Domains ausgeliefert (`www.wemportal.com` oder `www.wemportal.de`). Wenn der manuelle Login im Browser auf `www.wemportal.de` landet oder der Adapter beim ersten Login-Schritt ein `403 Forbidden` (Azure Application Gateway) bekommt, in den Adapter-Einstellungen die passende Domain unter "WEM Portal Domain" auswählen. Standard ist `www.wemportal.com`.
+The WEM Portal uses different domains by region (`www.wemportal.com` or `www.wemportal.de`). If signing in through a browser takes you to `www.wemportal.de`, or if the first adapter login step returns `403 Forbidden` from Azure Application Gateway, select the matching domain in the adapter settings. The default is `www.wemportal.com`.
 
-## Custom Befehl
+## Custom Commands
 
-Für ein Custom Befehl benötigst du die URL und den gewünschten Wert.
-Für die URL einfach die Option im WEM Portal mit Chrome aufrufen und dann rechte Maustate Untersuchen dann unter Elements/Elemente mit STRG+F nach iframe suchen mit dem name="RDWWriteParameter" die URL nach src mit rechts Klick Link kopieren raus kopieren.
-Für den Werte nach <option suchen und den gewünschten Wert unter value kopieren und als state Wert eintragen.
-z.B.: <https://www.wemportal.com/Web/UControls...,> 208557
+A custom command needs the parameter URL and the desired value. Open the setting in the WEM Portal and inspect the page in your browser. Find the iframe named `RDWWriteParameter` and copy its `src` URL. Find the desired option and use its `value` attribute as the state value.
 
 ## App Support
-Der Adapter liest auch die Daten aus der App aus.
 
-**weishaupt-wem.0.20999** "Name via App"
+The adapter can also read data from the app API. App devices appear under paths such as `weishaupt-wem.0.20999`. Under `weishaupt-wem.0.20999.1-3.parameters` you can read the current values and update writable parameters through `NumericValue` or `StringValue`. The parameter states also show the allowed range and descriptions for enumerated values under `EnumValues`.
 
-**weishaupt-wem.0.20999.1-3.parameters** Hier findest du den aktuellen Status und kann via **NumericValue** oder **StringValue** geändert werden. Du findest dort auch die Min Max Werte und unter **EnumValues** findet man die Beschreibung für NumericValue
+## Polling and Connection Status
 
+Independent web and app polling could overlap and send more requests after one source encountered a portal block. The adapter now reads the web portal first, waits two seconds, then reads the app API when enabled. An HTTP 403 pauses both sources for at least five minutes. A longer `Retry-After` takes precedence. Manual commands during this pause are rejected. Check the actual setting on the device before retrying.
+
+If the app session expires, the adapter tries to sign in again once per polling cycle. If that attempt fails, polling resumes on the next cycle. Rejected heating schedule writes are never replayed automatically.
+
+- `info.connection` indicates that at least one source successfully delivered data. HTTP 403 clears both source connection flags.
+- `info.webConnected` and `info.appConnected` show whether the latest data read for each source succeeded.
+- `info.webLastSuccess` and `info.appLastSuccess` store the last successful read as Unix timestamps in milliseconds. Use each state's `ts` to check the freshness of an individual value.
+
+## Heating Schedule Reads
+
+The **Schedule polling** setting (`scheduleMinutes`) defaults to `0`, which disables schedule reads. Set it to at least 15 minutes to enable polling. Existing schedule states may contain old values while polling is disabled. Changing this setting leaves the schedules on the heating controller intact.
+
+## Testing the Prerelease
+
+Use Node.js 24 and run `npm ci --omit=dev --ignore-scripts` followed by `npm run test:local`. To test the packaged adapter, run `npm pack --ignore-scripts` and install the archive in an isolated ioBroker instance. Back up the current adapter version and instance settings before a live test. Use one instance per portal account during testing, and compare the reported values and timestamps with the portal over several polling intervals.
 
 ## Changelog
 
 ### **WORK IN PROGRESS**
 
+* (volkerpc) Serialize portal polling, share cooldowns, report source health, and make heating schedule reads optional.
 * (jhoos70) Die abgeschaltete Leistungsanforderung (Aus/off/--, ohne Einheit) wird ebenfalls als numerische 0 gespeichert
 
 ### 0.0.22

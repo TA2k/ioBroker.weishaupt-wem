@@ -1,8 +1,9 @@
 {
     "common": {
         "name": "weishaupt-wem",
-        "version": "0.0.22",
+        "version": "0.0.23-local.2",
         "news": {
+            "0.0.23-local.2": {"en":"Sequential polling, source diagnostics and optional schedules","de":"Gestaffelte Abfragen, Quellenstatus und optionale Heizzeiten"},
             "0.0.22": {
                 "en": "Statistics/Read matched to APK (no JobID), fetch day/month/year energy; debug instrumentation",
                 "de": "Statistics/Read an APK angeglichen (ohne JobID), Energie für Tag/Monat/Jahr; Debug-Ausgabe"
@@ -133,11 +134,16 @@
         "password": "",
         "sessionid": "",
         "useApp": true,
+        "scheduleMinutes": 0,
         "interval": 15,
         "baseUrl": "https://www.wemportal.com"
     },
     "objects": [],
     "instanceObjects": [
+        {"_id":"info.webConnected","type":"state","common":{"name":"web last poll successful","type":"boolean","role":"indicator","read":true,"write":false,"def":false},"native":{}},
+        {"_id":"info.webLastSuccess","type":"state","common":{"name":"web last data received (ms)","type":"number","role":"value.time","read":true,"write":false,"def":0},"native":{}},
+        {"_id":"info.appConnected","type":"state","common":{"name":"app last poll successful","type":"boolean","role":"indicator","read":true,"write":false,"def":false},"native":{}},
+        {"_id":"info.appLastSuccess","type":"state","common":{"name":"app last data received (ms)","type":"number","role":"value.time","read":true,"write":false,"def":0},"native":{}},
         {
             "_id": "info",
             "type": "channel",

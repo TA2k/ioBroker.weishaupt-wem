@@ -20,7 +20,7 @@ Module.prototype.require = function () {
     return originalRequire.apply(this, arguments);
 };
 // The adapter-core module gives you access to the core ioBroker functions
-// you need to create an adapter
+const Polling = require("./lib/polling");
 const utils = require("@iobroker/adapter-core");
 
 const axios = require("axios").default;
@@ -45,7 +45,13 @@ class WeishauptWem extends utils.Adapter {
         this.on("unload", this.onUnload.bind(this));
 
         this.cookieJar = new tough.CookieJar();
-        this.requestClient = axios.create({
+        this.forbidden = new WeakSet();
+        this.poll = new Polling(this);
+        this.lastRead = { web: 0, app: 0 };
+        this.wemSourceConnected = { web: false, app: false };
+        this.jobs = new Map();
+        const client = axios.create({
+            timeout: 30000,
             withCredentials: true,
             httpsAgent: new HttpsCookieAgent({
                 cookies: {
@@ -53,10 +59,21 @@ class WeishauptWem extends utils.Adapter {
                 },
             }),
         });
-        this.refreshTokenInterval = null;
-        this.updateInterval = null;
+        this.requestClient = async options => {
+            if (this.poll.stopped || Date.now() < this.blockedUntil) {
+                throw new Error("WEM request paused");
+            }
+            try {
+                return await client(options);
+            } catch (error) {
+                this.handle403(error);
+                throw error;
+            }
+        };
         this.dataPointId = 0;
         this.deviceArray = [];
+        this.retriedAppLogin = false;
+        this.appPollFailed = false;
         // Timestamp until which we skip all portal requests after a 403.
         // The WEM portal (Azure Application Gateway) rate-limits/bans the IP on
         // request bursts. The 403 carries no Retry-After header, so we use a fixed
@@ -76,7 +93,8 @@ class WeishauptWem extends utils.Adapter {
     async onReady() {
         // Initialize your adapter here
 
-        this.setState("info.connection", false, true);
+        this.health("web", false);
+        this.health("app", false);
         // Reset the connection indicator during startup
 
         // The WEM portal is served under different regional domains (.com / .de).
@@ -93,40 +111,38 @@ class WeishauptWem extends utils.Adapter {
         }
         this.log.info(`Using WEM portal: ${this.baseUrl}`);
 
-        try {
-            await this.login();
-            this.log.debug("Start first switchFachmann");
-            await this.switchFachmann();
-            await this.getStatus();
-            if (this.config.useApp) {
-                this.log.info("Start App Login");
-                const isLoggedInApp = await this.loginApp();
-                if (isLoggedInApp) {
-                    this.log.info("App Login successful");
-                    await this.getAppDevices();
-                    await this.getParameters();
-                    await this.getAppStatus();
-                }
-            }
-        } catch (error) {
-            this.log.error("Initialization failed, will retry on the next interval");
-            this.log.error(error);
-        }
-        this.updateInterval = setInterval(() => {
-            this.getStatus().catch((error) => this.log.error(error));
-
-            if (this.config.useApp) {
-                this.getAppStatus().catch((error) => this.log.error(error));
-            }
-        }, this.config.interval * 60 * 1000);
-
-        this.refreshTokenInterval = setInterval(() => {
-            this.loginApp().catch((error) => this.log.error(error));
-        }, 3 * 60 * 60 * 1000);
-
+        await this.poll.run();
         this.subscribeStates("*");
     }
 
+    health(source, ok) {
+        if (this.poll.stopped) return;
+        this.wemSourceConnected[source] = ok;
+        this.setState("info." + source + "Connected", ok, true);
+        if (ok) {
+            this.lastRead[source] = Date.now();
+            this.setState("info." + source + "LastSuccess", this.lastRead[source], true);
+        }
+        this.setState("info.connection", this.wemSourceConnected.web || this.wemSourceConnected.app, true);
+    }
+
+    async singleLogin(key, login) {
+        if (!this.jobs.has(key)) {
+            const job = Promise.resolve().then(login).finally(() => this.jobs.delete(key));
+            this.jobs.set(key, job);
+        }
+        return this.jobs.get(key);
+    }
+
+    async openWeb() {
+        return this.singleLogin("web", async () => {
+            this.webReady = false;
+            if (!(await this.login())) return false;
+            await this.switchFachmann();
+            this.webReady = !this.poll.stopped && Date.now() >= this.blockedUntil;
+            return this.webReady;
+        });
+    }
     /**
      * Build the standard app API headers. Values verified against the Weishaupt
      * app APK v3.0.1 (de.weishaupt.wemapp NetworkModule interceptor):
@@ -156,7 +172,7 @@ class WeishauptWem extends utils.Adapter {
      */
     async apiRequest(url, data, options = {}) {
         const { headers, retry = true, delay = 1000, quiet = false } = options;
-        if (this.isBackedOff("apiRequest")) {
+        if (this.appPollFailed || this.isBackedOff("apiRequest")) {
             return null;
         }
         await this.sleep(delay);
@@ -182,10 +198,18 @@ class WeishauptWem extends utils.Adapter {
                 this.handle403(error);
                 return null;
             }
-            if ((error.expiredSession || status === 401) && retry) {
+            if (error.expiredSession || status === 401) {
+                this.appReady = false;
+                if (!retry || this.retriedAppLogin || url.endsWith("/Write")) {
+                    this.appPollFailed = true;
+                    this.log.warn("App session invalid. Stopping app reads until the next poll.");
+                    return null;
+                }
+                this.retriedAppLogin = true;
                 this.log.info(`Session expired for ${url}, re-login and retry once`);
                 const ok = await this.loginApp();
                 if (!ok) {
+                    this.appPollFailed = true;
                     return null;
                 }
                 await this.sleep(5000);
@@ -200,6 +224,14 @@ class WeishauptWem extends utils.Adapter {
     }
 
     async loginApp() {
+        return this.singleLogin("app", async () => {
+            this.appReady = false;
+            this.appReady = await this.doLoginApp();
+            return this.appReady;
+        });
+    }
+
+    async doLoginApp() {
         if (this.isBackedOff("loginApp")) {
             return false;
         }
@@ -218,12 +250,11 @@ class WeishauptWem extends utils.Adapter {
             },
         })
             .then((resp) => {
-                this.log.debug(resp.data);
                 if (resp && resp.data && resp.data.Status === 0) {
                     this.apiVersion = resp.data.Version;
                     return true;
                 }
-                this.log.error(JSON.stringify(resp.data));
+                this.log.warn("App login rejected");
                 this.log.error("App Login failed");
                 return false;
             })
@@ -231,7 +262,7 @@ class WeishauptWem extends utils.Adapter {
                 if (this.handle403(error)) {
                     return false;
                 }
-                this.log.error(error);
+                this.log.error(error.message || String(error));
                 error.response && this.log.error(error.response.data);
                 return false;
             });
@@ -241,7 +272,7 @@ class WeishauptWem extends utils.Adapter {
         if (!res) {
             return;
         }
-        this.log.debug(JSON.stringify(res.data));
+        if (!Array.isArray(res.data.Devices)) return;
         this.log.info(`App Found ${res.data.Devices.length} devices`);
         for (const device of res.data.Devices) {
             const id = device.ID.toString();
@@ -331,7 +362,7 @@ class WeishauptWem extends utils.Adapter {
         for (const device of this.deviceArray) {
             for (const modules of device.Modules) {
                 this.log.debug(`App Fetch Status for ${device.Name} - ${modules.Name} (${modules.Type})`);
-                if (modules.Name === "System " || modules.Name === "Test") {
+                if (Array.isArray(modules.parameters) || ["System", "Test"].includes(modules.Name.trim())) {
                     continue;
                 }
                 const res = await this.apiRequest(`${this.baseUrl}/app/EventType/Read`, {
@@ -540,6 +571,7 @@ class WeishauptWem extends utils.Adapter {
         let requestData;
         for (const device of this.deviceArray) {
             await this.getDeviceStatus(device);
+            if (this.appPollFailed || this.isBackedOff("DataAccess/Refresh")) return;
             requestData = { DeviceID: device.ID, Modules: [] };
             for (const modules of device.Modules) {
                 if (modules.Name.trim() === "System" || modules.Name.trim() === "Test") {
@@ -568,14 +600,15 @@ class WeishauptWem extends utils.Adapter {
                 continue;
             }
             //Refresh
-            await this.apiRequest(`${this.baseUrl}/app/DataAccess/Refresh`, requestData);
+            const refreshed = await this.apiRequest(`${this.baseUrl}/app/DataAccess/Refresh`, requestData);
+            if (!refreshed || this.isBackedOff("DataAccess/Read")) continue;
             // Give the backend time to build the refreshed values before reading them.
             await this.sleep(5000);
             //Read
             const res = await this.apiRequest(`${this.baseUrl}/app/DataAccess/Read`, requestData);
             if (res) {
                 for (const modules of res.data.Modules) {
-                    this.json2iob.parse(
+                    await this.json2iob.parse(
                         device.ID + "." + modules.ModuleIndex + "-" + modules.ModuleType + ".parameters",
                         modules.Values,
                         { write: true, preferedArrayName: "ParameterID" },
@@ -583,10 +616,13 @@ class WeishauptWem extends utils.Adapter {
                 }
             }
             //Heating schedules
-            await this.getCircuitTimes(device);
+            if (res && res.data.Modules.some(m => Array.isArray(m.Values) && m.Values.length)) {
+                this.health("app", true);
+                await this.poll.schedules(device);
+            }
         }
         //Energy statistics (internally rate limited to once per hour)
-        await this.getStatistics();
+        if (!this.appPollFailed && !this.isBackedOff("statistics")) await this.getStatistics();
     }
 
     async login() {
@@ -594,7 +630,7 @@ class WeishauptWem extends utils.Adapter {
         if (this.isBackedOff("login")) {
             return;
         }
-        await this.requestClient({
+        return await this.requestClient({
             method: "get",
 
             url: `${this.baseUrl}/Web/Login.aspx`,
@@ -614,11 +650,10 @@ class WeishauptWem extends utils.Adapter {
                         form[formElement.name] = formElement.value;
                     }
                 }
-                this.log.debug(`Received first Form: ${JSON.stringify(form)}`);
                 form["ctl00$content$tbxUserName"] = this.config.user;
                 form["ctl00$content$tbxPassword"] = this.config.password;
                 form["ctl00$content$btnLogin"] = "Anmelden";
-                await this.requestClient({
+                return await this.requestClient({
                     method: "post",
                     url: `${this.baseUrl}/Web/Login.aspx`,
                     headers: {
@@ -632,19 +667,17 @@ class WeishauptWem extends utils.Adapter {
                     withCredentials: true,
                 })
                     .then((resp) => {
-                        this.log.debug("Received second Form:");
-                        this.log.debug(resp.data);
                         if (resp.data.indexOf("ctl00_btnLogout") !== -1) {
                             this.log.info("Login successful");
-                            this.setState("info.connection", true, true);
-                            return;
+                            return true;
                         } else {
                             this.log.error("Login failed");
                         }
                     })
                     .catch((error) => {
+                        if (this.handle403(error)) return false;
                         this.log.error("Failed second Login Step");
-                        this.log.error(error);
+                        this.log.error(error.message || String(error));
                         error.resp && this.log.error(error.resp.data);
                     });
             })
@@ -660,7 +693,7 @@ class WeishauptWem extends utils.Adapter {
                     );
                 }
                 this.log.warn("Only one device per account is supported");
-                this.log.error(error);
+                this.log.error(error.message || String(error));
                 error.resp && this.log.error(error.resp.data);
             });
     }
@@ -717,22 +750,21 @@ class WeishauptWem extends utils.Adapter {
                     .then((resp) => {
                         const body = resp.data;
 
-                        this.log.debug(body);
 
                         this.log.error("Switch to Fachmann failed");
                     })
                     .catch((error) => {
-                        if (error.response.status === 302) {
+                        if (error.response?.status === 302) {
                             this.log.info("Switched to Fachmann");
                             return true;
                         }
                         this.log.error("Switch to Fachmann failed");
-                        this.log.error(error);
+                        this.log.error(error.message || String(error));
                         error.resp && this.log.error(error.resp.data);
                     });
             })
             .catch((error) => {
-                this.log.error(error);
+                this.log.error(error.message || String(error));
                 error.resp && this.log.error(error.resp.data);
             });
     }
@@ -755,7 +787,6 @@ class WeishauptWem extends utils.Adapter {
             .then(async (resp) => {
                 const body = resp.data;
 
-                this.log.debug(body);
                 const dom = new JSDOM(body);
                 const form = {};
                 for (const formElement of dom.window.document.querySelectorAll("input")) {
@@ -800,20 +831,19 @@ class WeishauptWem extends utils.Adapter {
                             if (body.includes('moved to <a href="/Web/Login.aspx"')) {
                                 this.log.error("Login expired");
                             }
-                            this.log.debug(body);
                         } catch (error) {
                             this.log.error("Post Receive Error");
                             this.log.error(body);
-                            this.log.error(error);
+                            this.log.error(error.message || String(error));
                         }
                     })
                     .catch((error) => {
-                        this.log.error(error);
+                        this.log.error(error.message || String(error));
                         error.resp && this.log.error(error.resp.data);
                     });
             })
             .catch((error) => {
-                this.log.error(error);
+                this.log.error(error.message || String(error));
                 error.resp && this.log.error(error.resp.data);
             });
     }
@@ -836,13 +866,18 @@ class WeishauptWem extends utils.Adapter {
      */
     handle403(error) {
         if (error && error.response && error.response.status === 403) {
-            this.blockedUntil = Date.now() + this.backoffMs;
-            this.setState("info.connection", false, true);
+            if (this.forbidden.has(error)) return true;
+            this.forbidden.add(error);
+            const retry = error.response.headers?.["retry-after"];
+            const until = /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry);
+            this.blockedUntil = Math.max(this.blockedUntil, Date.now() + this.backoffMs, until || 0);
+            this.webReady = false;
+            this.appReady = false;
+            this.health("web", false);
+            this.health("app", false);
             this.cookieJar.removeAllCookiesSync();
             this.log.warn(
-                `Portal returned 403 (Azure gateway rate limit / bot protection). Backing off for ${Math.round(
-                    this.backoffMs / 60000,
-                )} minutes so the IP can recover. If this repeats, increase the update interval.`,
+                `Portal returned HTTP 403. Requests paused until ${new Date(this.blockedUntil).toISOString()}.`,
             );
             return true;
         }
@@ -857,12 +892,13 @@ class WeishauptWem extends utils.Adapter {
         return new Promise((resolve) => setTimeout(resolve, ms));
     }
 
-    async getStatus() {
+    async getStatus(retry = true) {
         this.log.debug("getHomesStatus");
         if (this.isBackedOff("getStatus")) {
             return;
         }
-        await this.requestClient({            method: "get",
+        await this.requestClient({
+            method: "get",
             url: `${this.baseUrl}/Web/Default.aspx`,
             headers: {
                 "Accept-Language": "en-US,en;q=0.9,de-DE;q=0.8,de;q=0.7,lb;q=0.6",
@@ -880,8 +916,12 @@ class WeishauptWem extends utils.Adapter {
                     let statusCount = 0;
                     if (!dom.window.document.querySelector(".DeviceInfo")) {
                         this.log.info("No Status found");
-                        await this.login();
-                        await this.switchFachmann();
+                        if (retry && (await this.openWeb())) {
+                            await this.sleep(2000);
+                            await this.getStatus(false);
+                        } else {
+                            this.webReady = false;
+                        }
                         return;
                     }
                     const deviceInfo = dom.window.document.querySelector(".DeviceInfo").textContent.replace(/\./g, "");
@@ -1053,6 +1093,7 @@ class WeishauptWem extends utils.Adapter {
                         this.setState(deviceInfo + ".OnlineStatus", status, true);
                     });
 
+                    let received = 0;
                     for (const dataCell of dom.window.document.querySelectorAll(".simpleDataIconCell")) {
                         if (dataCell.nextSibling) {
                             const label = dataCell.nextElementSibling.textContent.trim().replace(/\./g, "");
@@ -1093,7 +1134,7 @@ class WeishauptWem extends utils.Adapter {
                                 statusCount++;
                             }
                             this.log.debug(`Found ${label} with value ${value} and unit ${unit} `);
-                            this.setObjectNotExistsAsync(deviceInfo + "." + labelWoSpaces, {
+                            await this.setObjectNotExistsAsync(deviceInfo + "." + labelWoSpaces, {
                                 type: "state",
                                 common: {
                                     name: label,
@@ -1104,29 +1145,24 @@ class WeishauptWem extends utils.Adapter {
                                     unit: unit,
                                 },
                                 native: {},
-                            }).then(() => {
-                                this.setState(deviceInfo + "." + labelWoSpaces, value, true);
                             });
+                            this.setState(deviceInfo + "." + labelWoSpaces, value, true);
+                            received++;
                         }
                     }
+                    if (received) this.health("web", true);
                 } catch (error) {
-                    this.log.error(error);
+                    this.log.error(error.message || String(error));
                     this.log.error(error.stack);
-                    this.log.debug(body);
-                    this.log.error("Not able to parse device name and status, session likely expired, relogin");
-                    this.setState("info.connection", false, true);
-                    await this.login();
-                    await this.switchFachmann();
-                    // Do NOT recurse into getStatus() here: on a persistently failing/blocked
-                    // portal that would create a relogin storm and trip the rate limit. The next
-                    // scheduled interval fetches fresh data.
+                    this.log.warn("Could not parse web status. Login will be renewed on the next poll.");
+                    this.webReady = false;
                 }
             })
             .catch((error) => {
                 if (this.handle403(error)) {
                     return;
                 }
-                this.log.error(error);
+                this.log.error(error.message || String(error));
                 error.resp && this.log.error(error.resp.statusCode);
             });
     }
@@ -1137,10 +1173,11 @@ class WeishauptWem extends utils.Adapter {
      */
     onUnload(callback) {
         try {
-            this.log.info("cleaned everything up...");
+            this.health("app", false);
+            this.health("web", false);
 
-            this.refreshTokenInterval && clearInterval(this.refreshTokenInterval);
-            clearInterval(this.updateInterval);
+            this.poll.stop();
+            clearTimeout(this.afterWrite);
             callback();
         } catch (e) {
             callback();
@@ -1155,12 +1192,11 @@ class WeishauptWem extends utils.Adapter {
     async onStateChange(id, state) {
         if (state) {
             if (!state.ack) {
+                if (this.poll.stopped) return;
                 // const deviceId = id.split(".")[2];
                 if (id.indexOf(".remote.refresh") !== -1) {
-                    this.getStatus();
-                    if (this.config.useApp) {
-                        this.getAppStatus();
-                    }
+                    await this.poll.run();
+                    return;
                 } else if (id.indexOf("remote") !== -1) {
                     const action = id.split(".")[4];
 
@@ -1361,19 +1397,16 @@ class WeishauptWem extends utils.Adapter {
                             this.log.info(JSON.stringify(response.data));
                         })
                         .catch((error) => {
-                            this.log.error(error);
+                            this.log.error(error.message || String(error));
                             error.response && this.log.error(JSON.stringify(error.response.data));
                         });
                 }
                 if (id.indexOf(".circuitTimes.") !== -1 && id.endsWith(".setSchedule")) {
                     await this.writeCircuitTimes(id, state.val);
                 }
-                setTimeout(() => {
-                    this.getStatus();
-                    if (this.config.useApp) {
-                        this.getAppStatus();
-                    }
-                }, 10000);
+                if (this.poll.stopped) return;
+                clearTimeout(this.afterWrite);
+                this.afterWrite = setTimeout(() => this.poll.run(), 10000);
             }
         } else {
             // The state was deleted
