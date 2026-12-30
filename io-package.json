@@ -1,9 +1,12 @@
 {
     "common": {
         "name": "weishaupt-wem",
-        "version": "0.0.23-local.2",
+        "version": "0.0.23",
         "news": {
-            "0.0.23-local.2": {"en":"Sequential polling, source diagnostics and optional schedules","de":"Gestaffelte Abfragen, Quellenstatus und optionale Heizzeiten"},
+            "0.0.23": {
+                "en": "Sequential polling, source diagnostics, optional schedules, and numeric zero for switched-off power requests",
+                "de": "Gestaffelte Abfragen, Quellenstatus, optionale Heizzeiten und numerische Null bei abgeschalteter Leistungsanforderung"
+            },
             "0.0.22": {
                 "en": "Statistics/Read matched to APK (no JobID), fetch day/month/year energy; debug instrumentation",
                 "de": "Statistics/Read an APK angeglichen (ohne JobID), Energie für Tag/Monat/Jahr; Debug-Ausgabe"

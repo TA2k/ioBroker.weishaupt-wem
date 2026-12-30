@@ -41,16 +41,16 @@ If the app session expires, the adapter tries to sign in again once per polling 
 
 The **Schedule polling** setting (`scheduleMinutes`) defaults to `0`, which disables schedule reads. Set it to at least 15 minutes to enable polling. Existing schedule states may contain old values while polling is disabled. Changing this setting leaves the schedules on the heating controller intact.
 
-## Testing the Prerelease
+## Testing the Adapter
 
-Use Node.js 24 and run `npm ci --omit=dev --ignore-scripts` followed by `npm run test:local`. To test the packaged adapter, run `npm pack --ignore-scripts` and install the archive in an isolated ioBroker instance. Back up the current adapter version and instance settings before a live test. Use one instance per portal account during testing, and compare the reported values and timestamps with the portal over several polling intervals.
+Use Node.js 24 and run `npm ci`, `npm test`, `npm run lint`, and `npm run test:integration`. To test the packaged adapter, run `npm pack` and install the archive in an isolated ioBroker instance. Back up the current adapter version and instance settings before a live test. Use one instance per portal account during testing, and compare the reported values and timestamps with the portal over several polling intervals.
 
 ## Changelog
 
-### **WORK IN PROGRESS**
+### 0.0.23
 
 * (volkerpc) Serialize portal polling, share cooldowns, report source health, and make heating schedule reads optional.
-* (jhoos70) Die abgeschaltete Leistungsanforderung (Aus/off/--, ohne Einheit) wird ebenfalls als numerische 0 gespeichert
+* (jhoos70) Store switched-off power requests (Aus/off/-- without a unit) as numeric zero.
 
 ### 0.0.22
 

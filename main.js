@@ -747,10 +747,7 @@ class WeishauptWem extends utils.Adapter {
                     maxRedirects: 0,
                     data: form,
                 })
-                    .then((resp) => {
-                        const body = resp.data;
-
-
+                    .then(() => {
                         this.log.error("Switch to Fachmann failed");
                     })
                     .catch((error) => {
