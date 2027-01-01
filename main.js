@@ -1143,8 +1143,19 @@ class WeishauptWem extends utils.Adapter {
                                 },
                                 native: {},
                             });
-                            this.setState(deviceInfo + "." + labelWoSpaces, value, true);
                             received++;
+                            // "--" means that the portal has no value, e.g. the yearly COP
+                            // ("JAZ Jahr") right after New Year. Keep the last value of a numeric
+                            // datapoint, a string there causes type conflicts in history adapters.
+                            // Text datapoints need it ("Störmeldung" is "--" without a fault).
+                            if (typeof value === "string" && valueArray[0] === "--") {
+                                const last = await this.getStateAsync(deviceInfo + "." + labelWoSpaces);
+                                if (last && typeof last.val === "number") {
+                                    this.log.debug(`Skip ${label}, no value available`);
+                                    continue;
+                                }
+                            }
+                            this.setState(deviceInfo + "." + labelWoSpaces, value, true);
                         }
                     }
                     if (received) this.health("web", true);
