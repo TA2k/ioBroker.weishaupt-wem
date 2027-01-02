@@ -210,3 +210,22 @@ test("controller sets connected before ready without overwriting source health",
     assert.equal(a.states["info.connection"], false);
     assert.equal(a.connected, true);
 });
+
+test("placeholder -- keeps the last number but resets text", async t => {
+    const a = fixture(t);
+    a.states["Test.JAZJahr"] = 4.19;
+    a.states["Test.EnergieTag"] = 27.6;
+    a.states["Test.Störmeldung"] = "Fehler 12";
+    a.getStateAsync = async id => id in a.states ? { val: a.states[id] } : null;
+    const cell = (label, value) =>
+        `<div class="simpleDataIconCell"></div><div>${label}</div><div>${value}</div>`;
+    a.requestClient = async () => ({ data: '<div class="DeviceInfo">Test</div>' +
+        cell("JAZ Jahr", "--") + cell("Energie Tag", "-- kWh") +
+        cell("Störmeldung", "--") + cell("Leistungsanforderung", "--") + cell("Vorlauf", "29,8 °C") });
+    await a.getStatus();
+    assert.equal(a.states["Test.JAZJahr"], 4.19);
+    assert.equal(a.states["Test.EnergieTag"], 27.6);
+    assert.equal(a.states["Test.Störmeldung"], "--");
+    assert.equal(a.states["Test.Leistungsanforderung"], 0);
+    assert.equal(a.states["Test.Vorlauf"], 29.8);
+});

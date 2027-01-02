@@ -51,6 +51,7 @@ Use Node.js 24 and run `npm ci`, `npm test`, `npm run lint`, and `npm run test:i
 
 * (volkerpc) Serialize portal polling, share cooldowns, report source health, and make heating schedule reads optional.
 * (jhoos70) Store switched-off power requests (Aus/off/-- without a unit) as numeric zero.
+* (jhoos70) Keep the last value of numeric datapoints when the portal shows "--" (e.g. JAZ Jahr after New Year).
 
 ### 0.0.22
 
